@@ -73,3 +73,14 @@ Feature: SQL statement text stays off database spans by default
     And the original span still has "db.query.text" "SELECT 1"
     And ExportSpans returns the error "collector down"
     And Shutdown returns the error "collector down"
+
+  @api @critical @security
+  Scenario: [9.8] Database error text is stripped from a DB span's status and exception event
+    Given APSO_TRACE_SQL is unset
+    And a span with attribute "db.system.name" "postgresql" has error status and an exception event whose message contains "alice@example.com"
+    And a span without database attributes has error status "boom" and the same exception event
+    When both spans are exported
+    Then the DB span keeps its error status code with an empty description
+    And the DB span's exception event keeps "exception.type" and has no "exception.message"
+    And the span without database attributes keeps its status description and exception message
+    And the original DB span still has its status description and exception message

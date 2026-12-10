@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"gorm.io/driver/postgres"
@@ -229,5 +230,41 @@ func TestScenario9_7_RedactingExporterForwardsBatchWithoutChangingOriginals(t *t
 	}
 	if err := exp.Shutdown(context.Background()); err == nil || err.Error() != "collector down" {
 		t.Fatalf("Shutdown err = %v", err)
+	}
+}
+
+func TestScenario9_8_DBErrorTextIsStrippedFromStatusAndEvents(t *testing.T) {
+	t.Setenv("APSO_TRACE_SQL", "")
+	mem := tracetest.NewInMemoryExporter()
+	errText := "duplicate key: Key (email)=(alice@example.com) already exists"
+	exc := []sdktrace.Event{{Name: "exception", Attributes: []attribute.KeyValue{
+		attribute.String("exception.type", "*pgconn.PgError"),
+		attribute.String("exception.message", errText),
+	}}}
+	db := tracetest.SpanStub{Name: "insert users",
+		Attributes: []attribute.KeyValue{attribute.String("db.system.name", "postgresql")},
+		Status:     sdktrace.Status{Code: codes.Error, Description: errText},
+		Events:     exc,
+	}.Snapshot()
+	other := tracetest.SpanStub{Name: "http",
+		Status: sdktrace.Status{Code: codes.Error, Description: "boom"},
+		Events: exc,
+	}.Snapshot()
+	if err := newExporter(mem).ExportSpans(context.Background(), []sdktrace.ReadOnlySpan{db, other}); err != nil {
+		t.Fatal(err)
+	}
+	got := mem.GetSpans().Snapshots()
+	if st := got[0].Status(); st.Code != codes.Error || st.Description != "" {
+		t.Fatalf("db status = %+v", st)
+	}
+	ev := got[0].Events()
+	if len(ev) != 1 || len(ev[0].Attributes) != 1 || ev[0].Attributes[0].Key != "exception.type" {
+		t.Fatalf("db events = %+v", ev)
+	}
+	if got[1].Status().Description != "boom" || len(got[1].Events()[0].Attributes) != 2 {
+		t.Fatal("non-DB span changed")
+	}
+	if db.Status().Description != errText || len(db.Events()[0].Attributes) != 2 {
+		t.Fatal("original span changed")
 	}
 }

@@ -166,6 +166,48 @@ func (r redactingExporter) ExportSpans(ctx context.Context, spans []sdktrace.Rea
 
 type redactedSpan struct{ sdktrace.ReadOnlySpan }
 
+// isDB reports whether the span came from a database client, whose error text
+// (for example a Postgres unique violation) can echo a customer literal.
+func (s redactedSpan) isDB() bool {
+	for _, kv := range s.ReadOnlySpan.Attributes() {
+		if kv.Key == "db.system.name" || kv.Key == "db.system" {
+			return true
+		}
+	}
+	return false
+}
+
+// Status keeps the code but drops the description on DB spans, because the
+// GORM plugin sets it to the database error text.
+func (s redactedSpan) Status() sdktrace.Status {
+	st := s.ReadOnlySpan.Status()
+	if s.isDB() {
+		st.Description = ""
+	}
+	return st
+}
+
+// Events drops exception.message from DB spans' exception events, for the
+// same reason as Status. exception.type stays so the error kind is visible.
+func (s redactedSpan) Events() []sdktrace.Event {
+	in := s.ReadOnlySpan.Events()
+	if !s.isDB() {
+		return in
+	}
+	out := make([]sdktrace.Event, len(in))
+	for i, e := range in {
+		attrs := make([]attribute.KeyValue, 0, len(e.Attributes))
+		for _, kv := range e.Attributes {
+			if kv.Key != "exception.message" {
+				attrs = append(attrs, kv)
+			}
+		}
+		e.Attributes = attrs
+		out[i] = e
+	}
+	return out
+}
+
 func (s redactedSpan) Attributes() []attribute.KeyValue {
 	in := s.ReadOnlySpan.Attributes()
 	out := make([]attribute.KeyValue, 0, len(in))
