@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	"gorm.io/plugin/opentelemetry/tracing"
 )
 
 const (
@@ -103,10 +104,7 @@ func InitTracing(ctx context.Context) (shutdown func(context.Context) error, err
 		)
 	}
 
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
-		sdktrace.WithResource(res),
-	)
+	tp := newTracerProvider(exporter, sdktrace.WithResource(res))
 
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
@@ -118,6 +116,65 @@ func InitTracing(ctx context.Context) (shutdown func(context.Context) error, err
 		ServiceName(), endpointForLog())
 
 	return tp.Shutdown, nil
+}
+
+// SQLCaptureEnabled reports whether SQL statement text may ride on DB spans.
+// It is off unless APSO_TRACE_SQL is truthy, because the text carries
+// customer literals and hosted services export spans to an Apso collector.
+func SQLCaptureEnabled() bool {
+	return truthy(os.Getenv("APSO_TRACE_SQL"))
+}
+
+// GormPluginOptions are the GORM tracing plugin options cmd/main.go uses. With
+// SQL capture off, literals are not interpolated into the span's query text.
+func GormPluginOptions() []tracing.Option {
+	if SQLCaptureEnabled() {
+		return []tracing.Option{tracing.WithoutMetrics()}
+	}
+	return []tracing.Option{tracing.WithoutMetrics(), tracing.WithoutQueryVariables()}
+}
+
+// newTracerProvider is the one place the provider is built, so tests and
+// InitTracing share the export path, including SQL redaction.
+func newTracerProvider(exp sdktrace.SpanExporter, opts ...sdktrace.TracerProviderOption) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(append([]sdktrace.TracerProviderOption{sdktrace.WithBatcher(newExporter(exp))}, opts...)...)
+}
+
+// newExporter wraps exp so SQL statement attributes are dropped, unless SQL
+// capture is enabled.
+func newExporter(exp sdktrace.SpanExporter) sdktrace.SpanExporter {
+	if SQLCaptureEnabled() {
+		return exp
+	}
+	return redactingExporter{exp}
+}
+
+// sqlStatementKeys are the current and legacy semconv keys for SQL text.
+var sqlStatementKeys = map[attribute.Key]bool{"db.query.text": true, "db.statement": true}
+
+// redactingExporter forwards spans with SQL statement attributes removed. It
+// never writes to the input slice or to the spans themselves.
+type redactingExporter struct{ sdktrace.SpanExporter }
+
+func (r redactingExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	out := make([]sdktrace.ReadOnlySpan, len(spans))
+	for i, s := range spans {
+		out[i] = redactedSpan{s}
+	}
+	return r.SpanExporter.ExportSpans(ctx, out)
+}
+
+type redactedSpan struct{ sdktrace.ReadOnlySpan }
+
+func (s redactedSpan) Attributes() []attribute.KeyValue {
+	in := s.ReadOnlySpan.Attributes()
+	out := make([]attribute.KeyValue, 0, len(in))
+	for _, kv := range in {
+		if !sqlStatementKeys[kv.Key] {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // truthy interprets common truthy string values.
