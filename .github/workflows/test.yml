@@ -18,6 +18,6 @@ jobs:
           node-version: "24"
       - uses: actions/setup-go@v5
         with:
-          go-version-file: .go-version
+          go-version-file: go.mod
           cache: false
       - run: bash scripts/check.sh
