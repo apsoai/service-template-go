@@ -1,0 +1,23 @@
+name: Test
+
+# The bare template does not compile (models.All and the swag docs package are
+# generated), so scripts/check.sh scaffolds a copy with the published CLI first.
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: bash scripts/check.sh

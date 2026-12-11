@@ -66,7 +66,7 @@ func main() {
 	// is only registered when tracing is enabled, so the default query path is
 	// untouched when tracing is off.
 	if observability.Enabled() {
-		if err := db.Use(tracing.NewPlugin(tracing.WithoutMetrics())); err != nil {
+		if err := db.Use(tracing.NewPlugin(observability.GormPluginOptions()...)); err != nil {
 			log.Printf("[otel] failed to register GORM tracing plugin: %v", err)
 		}
 	}
