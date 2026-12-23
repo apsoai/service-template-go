@@ -8,15 +8,34 @@
 package routes
 
 import (
+	"net/http"
+
 	"app/autogen/middleware"
 	"app/autogen/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
+// NewRouter creates a Gin engine with request logging and panic recovery.
+func NewRouter() *gin.Engine {
+	// Gin debug output can include query strings on redirects.
+	if gin.IsDebugging() {
+		gin.SetMode(gin.ReleaseMode)
+	}
+	r := gin.New()
+	r.Use(middleware.RequestLog, gin.RecoveryWithWriter(nil))
+	return r
+}
+
+// RequestHandler adds logging for redirects that bypass Gin middleware.
+func RequestHandler(r *gin.Engine) http.Handler {
+	return middleware.LogRedirects(r)
+}
+
 // RegisterAllRoutes registers all entity routes
 func RegisterAllRoutes(r *gin.RouterGroup, db *gorm.DB) {
 	models.UseNames(db)
+	r.Use(middleware.RequestLog)
 	// Every route in this group needs a valid API key or a signed-in user.
 	r.Use(middleware.AuthMiddleware(db))
 

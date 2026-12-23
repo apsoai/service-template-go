@@ -28,7 +28,6 @@ package middleware
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -113,7 +112,7 @@ var local = os.Getenv("APSO_LOCAL") == "1" && os.Getenv("AWS_LAMBDA_FUNCTION_NAM
 // developer's machine.
 func refuse(c *gin.Context, reason string) {
 	id := c.Request.Header.Get(requestIDHeader)
-	log.Printf("[apso] 401 %s %s request=%s: %s", c.Request.Method, c.Request.URL.Path, id, reason)
+	c.Set(deniedKey, reason)
 	if !local {
 		reason = "Unauthorized"
 	}
@@ -267,16 +266,7 @@ var chosenKeySource = sync.OnceValue(chooseKeySource)
 func AuthMiddleware(_ *gorm.DB) gin.HandlerFunc {
 	source := chosenKeySource()
 	return func(c *gin.Context) {
-		// The caller's x-request-id is kept, or one is created; the response echoes it.
-		id := c.GetHeader(requestIDHeader)
-		if id == "" {
-			b := make([]byte, 16)
-			_, _ = rand.Read(b)
-			id = hex.EncodeToString(b)
-			c.Request.Header.Set(requestIDHeader, id)
-		}
-		c.Header(requestIDHeader, id)
-
+		ensureRequestID(c)
 		caller, refused := source.serviceCaller(c)
 		if refused {
 			return
