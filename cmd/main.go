@@ -80,7 +80,7 @@ func main() {
 	}
 
 	// Create Gin router
-	r := gin.Default()
+	r := routes.NewRouter()
 
 	// Wire OpenTelemetry HTTP instrumentation. Registered only when tracing is
 	// enabled so the default request path is unchanged when tracing is off.
@@ -111,7 +111,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:    ":" + port,
-		Handler: r,
+		Handler: routes.RequestHandler(r),
 	}
 
 	fmt.Printf("Server starting on port %s\n", port)

@@ -23,9 +23,52 @@ hand-write what the generator produces.
 4. **Never invent `.apsorc` syntax.** Every valid key is documented at
    <https://docs.apso.ai/reference/apsorc>. If a key is not documented, it does not exist, so say
    so instead of guessing.
-5. **Scope tenant-owned entities with `scopeBy`.** Generated enforcement for Go is not shipped yet (apsoai/cli#153). Until it is, check tenant access in extensions yourself and say so in the pull request. Say out loud which entities are intentionally global.
+5. **Scope tenant-owned entities with `scopeBy`.** Use `handlers.Scoped` and the generated
+   scoped repository in custom routes (apsoai/cli#156). List intentionally global entities in
+   the pull request.
 6. **State destructive migration and deployment risk before acting.** `apso deploy` pushes code
    and runs migrations against a real database.
+
+## Tenant scope in extensions
+
+Run `middleware.AuthMiddleware(db)` before `handlers.Scoped` on a custom route.
+`handlers.Scoped` checks the entity permission and tenant scope for the request.
+Use the generated scoped repository for the route's queries.
+It applies the authenticated caller's tenant and the entity's permissions.
+
+```go
+package extensions
+
+import (
+    "net/http"
+
+    "app/autogen/handlers"
+    "app/autogen/middleware"
+    "app/autogen/services"
+    "github.com/gin-gonic/gin"
+    "gorm.io/gorm"
+)
+
+func RegisterProjectReports(router *gin.RouterGroup, db *gorm.DB) {
+    projects := services.NewProjectScopedRepository(db)
+    router.GET("/project-reports",
+        middleware.AuthMiddleware(db),
+        handlers.Scoped(db, "Project", nil),
+        func(c *gin.Context) {
+            items, err := projects.Find(c.Request.Context(), nil)
+            if err != nil {
+                c.Status(http.StatusInternalServerError)
+                return
+            }
+            c.JSON(http.StatusOK, items)
+        },
+    )
+}
+```
+
+For a route with key parameters, pass a map from parameter names to key columns.
+Use `FindOne` with all primary key columns to look up a row.
+The scope helper examples use CLI commit `f0b4d35`.
 
 ## The loop
 

@@ -938,24 +938,33 @@ func buildGroupExpr(db *gorm.DB, g FilterGroup, allowedFields map[string]bool) (
 // ---------------------------------------------------------------------------
 
 func applyOperator(query *gorm.DB, field, op, value string) *gorm.DB {
+	column := field
 	field = quoteColumn(field)
 	where := query.Where
 
-	cv := coerceValue(value)
+	bind := coerceValue
+	if isDecimalColumn(query, column) {
+		bind = func(value string) interface{} {
+			return gorm.Expr("CAST(? AS numeric)", value)
+		}
+	}
+	compare := func(operator string) *gorm.DB {
+		return where(field+" "+operator+" ?", bind(value))
+	}
 
 	switch op {
 	case "$eq":
-		return where(fmt.Sprintf("%s = ?", field), cv)
+		return compare("=")
 	case "$ne":
-		return where(fmt.Sprintf("%s != ?", field), cv)
+		return compare("!=")
 	case "$gt":
-		return where(fmt.Sprintf("%s > ?", field), cv)
+		return compare(">")
 	case "$gte":
-		return where(fmt.Sprintf("%s >= ?", field), cv)
+		return compare(">=")
 	case "$lt":
-		return where(fmt.Sprintf("%s < ?", field), cv)
+		return compare("<")
 	case "$lte":
-		return where(fmt.Sprintf("%s <= ?", field), cv)
+		return compare("<=")
 	case "$like":
 		// PostgREST like: the pattern is applied verbatim (wildcards already
 		// translated from * to %).
@@ -967,15 +976,16 @@ func applyOperator(query *gorm.DB, field, op, value string) *gorm.DB {
 	case "$nilike":
 		return where(fmt.Sprintf("%s NOT ILIKE ?", field), value)
 	case "$pgin", "$pgnotin":
-		values := splitTopLevel(value)
-		for i := range values {
-			values[i] = unquoteValue(values[i])
+		items := splitTopLevel(value)
+		values := make([]interface{}, len(items))
+		for i, item := range items {
+			values[i] = bind(unquoteValue(item))
 		}
 		sqlOp := "IN"
 		if op == "$pgnotin" {
 			sqlOp = "NOT IN"
 		}
-		return where(fmt.Sprintf("%s %s ?", field, sqlOp), coerceValues(values))
+		return where(fmt.Sprintf("%s %s ?", field, sqlOp), values)
 	case "$isnull":
 		return where(fmt.Sprintf("%s IS NULL", field))
 	case "$notnull":
@@ -983,6 +993,24 @@ func applyOperator(query *gorm.DB, field, op, value string) *gorm.DB {
 	default:
 		return query
 	}
+}
+
+func isDecimalColumn(query *gorm.DB, column string) bool {
+	if query.Dialector.Name() != "postgres" {
+		return false
+	}
+	stmt := &gorm.Statement{DB: query}
+	if stmt.Parse(query.Statement.Model) != nil {
+		return false
+	}
+	field := stmt.Schema.FieldsByDBName[column]
+	if field == nil {
+		return false
+	}
+	// The generator declares decimal and numeric columns as numeric(p,s).
+	// Float columns use numeric without a precision or scale.
+	sqlType := field.TagSettings["TYPE"]
+	return strings.HasPrefix(sqlType, "numeric(") && strings.HasSuffix(sqlType, ")")
 }
 
 // coerceValue converts a string query parameter to a typed value.
@@ -1001,13 +1029,4 @@ func coerceValue(value string) interface{} {
 		return v
 	}
 	return value
-}
-
-// coerceValues applies coerceValue to each element in a slice.
-func coerceValues(values []string) []interface{} {
-	result := make([]interface{}, len(values))
-	for i, v := range values {
-		result[i] = coerceValue(v)
-	}
-	return result
 }
