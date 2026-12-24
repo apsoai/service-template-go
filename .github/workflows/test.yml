@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Check for generated code drift
+        run: npx --yes --package=@apso/cli@latest apso generate --verify
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
