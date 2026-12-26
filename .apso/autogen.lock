@@ -1,5 +1,5 @@
 {
-  "cliVersion": "2.0.0",
+  "cliVersion": "2.1.0",
   "files": {
     "autogen/middleware/auth.go": "fbdcbe3fede38bf9d7fe3ee0a288b0279aa8f44f0e77627d47b84370db9db34a",
     "autogen/middleware/request_log.go": "d7f7b63870738d5e31073ca89999670420dd8d94d3f998af4ece0bbf83702a40",
@@ -8,7 +8,7 @@
     "autogen/models/schema.go": "b22f7202e2021085087ecf4e04ddbfbf9585ddbfac5da26249ca4c7ee9d9ca98",
     "autogen/routes/routes.go": "53b4c95af6dc2c9c3e5c85ebc8c01734ef643b0d51eac42f9d30ae552ebe4508",
     "autogen/utils/query.go": "a8f9ee826ccadc8b16c4d32b9129918ef8fc713e8d94c9fbbca19538c8780567",
-    "autogen/utils/types.go": "5aa7758b780088342f472ffd2b97fa44bf5e884f285dd663c1f3e2ea102bf9db"
+    "autogen/utils/types.go": "7c598ebc111afa30b09f73f97bde884f76d59384eac5c4132c8ff58f16f1ad2c"
   },
   "seeds": [
     "autogen/dto/.gitkeep",
