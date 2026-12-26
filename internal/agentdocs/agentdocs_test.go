@@ -157,7 +157,8 @@ func TestGuidanceFiles(t *testing.T) {
 
 	t.Run("[5.9] the scopeBy rule states the real Go status", func(t *testing.T) {
 		mustContain(t, "AGENTS.md", "scopeBy")
-		mustContain(t, "AGENTS.md", "apsoai/cli#153")
+		mustContain(t, "AGENTS.md", "handlers.Scoped")
+		mustContain(t, "AGENTS.md", "apsoai/cli#156")
 		if strings.Contains(read(t, "AGENTS.md"), "enforced structurally") {
 			t.Error("AGENTS.md contains \"enforced structurally\"")
 		}
