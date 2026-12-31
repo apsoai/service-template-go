@@ -95,7 +95,7 @@ apso deploy              # also runs migrations on deploy
 autogen/              GENERATED, never edit
   models/  handlers/  services/  dto/  routes/
 extensions/
-  middleware/
+  middleware/  storage/
 cmd/
 migrations/
 .apsorc               the schema contract

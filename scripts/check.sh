@@ -15,6 +15,10 @@ export APSO_INTERNAL=1
 # The guidance-file checks read git, so they run on the checkout itself.
 (cd "$ROOT" && go test -tags templatecheck ./internal/agentdocs/)
 
+# The storage test copies the checkout itself. It skips in the copy below,
+# because that copy has an entity.
+(cd "$ROOT" && go test -count=1 ./internal/storagecheck/ ./extensions/storage/)
+
 tar -C "$ROOT" --exclude=.git -cf - . | tar -C "$WORK" -xf -
 cd "$WORK"
 

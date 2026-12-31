@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/gin-gonic/gin v1.12.0
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/lib/pq v1.10.9
 	github.com/pressly/goose/v3 v3.18.0
 	github.com/swaggo/files v1.0.1
