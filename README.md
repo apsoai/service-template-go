@@ -18,7 +18,8 @@ New to Apso? The [quickstart](https://docs.apso.ai/get-started/quickstart) goes 
 │   ├── routes/               # Route registration
 │   └── services/             # Business logic
 ├── extensions/               # Custom/manual code
-│   └── middleware/           # Custom middleware
+│   ├── middleware/           # Custom middleware
+│   └── storage/              # Token signer for Apso file storage
 ├── internal/                 # Internal (non-generated) packages
 │   └── observability/        # OpenTelemetry tracing bootstrap
 ├── docs/                     # Generated Swagger docs
@@ -111,6 +112,75 @@ Standard `OTEL_*` environment variables (headers, resource attributes, sampling)
 ### How it is wired
 
 `internal/observability/tracing.go` builds an OTLP HTTP trace exporter and a `TracerProvider` with `service.name` / `service.version` resource attributes, and registers it as the global provider. In `cmd/main.go` the Gin engine gets `otelgin.Middleware(serviceName)` and the GORM DB gets the OpenTelemetry tracing plugin, both only when tracing is enabled so the default request and query paths are untouched when it is off. The provider is shut down (flushing in-flight spans) as part of the server's graceful shutdown.
+
+## File storage
+
+Apso file storage keeps the files of your users. Your service signs a short application token, and the storage API checks it. `extensions/storage/token.go` is the signer.
+
+### Declare a bucket
+
+Add a `storage` block to `.apsorc`:
+
+```json
+{ "storage": { "buckets": [{ "name": "documents", "public": false, "versioning": true }] } }
+```
+
+The only bucket keys are `name`, `public` and `versioning`. The public [`.apsorc` reference](https://docs.apso.ai/reference/apsorc) does not document `storage` yet, and the tested CLI version does not validate the block.
+
+### Sign a request
+
+Run `middleware.AuthMiddleware(db)` first on the route. Take the user and the tenant from the verified session, never from the request path, query or body.
+
+```go
+package extensions
+
+import (
+	"errors"
+	"net/http"
+
+	"app/autogen/middleware"
+	"app/extensions/storage"
+	"github.com/gin-gonic/gin"
+)
+
+// storageRequest prepares a GET request to the storage API for the signed-in user.
+func storageRequest(c *gin.Context, url string) (*http.Request, error) {
+	auth, ok := middleware.GetAuthContext(c)
+	if !ok || auth.UserID == "" || auth.WorkspaceID == "" {
+		return nil, errors.New("file storage needs a signed-in user with a workspace")
+	}
+	token, err := storage.CreateToken(storage.Caller{Subject: auth.UserID, TenantID: auth.WorkspaceID})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "ApsoApplication "+token)
+	return req, nil
+}
+```
+
+Import `app/autogen/middleware`. The package `app/extensions/middleware` has a different `AuthMiddleware` that checks nothing.
+
+- **Sign-in:** `UserID` is empty for an API key caller. The example needs a sign-in provider in `.apsorc`.
+- **Tenant:** The platform gives the tenant `default` to a new storage environment. A different tenant needs platform configuration. Until then, pass `"default"` as `TenantID`.
+- **Permissions:** If your service uses `default` for all users, it must check itself that the user can read or change the file.
+- **Token:** Keep the token on the server. Do not send it to a browser or write it to a log. It is valid for 300 seconds.
+- **Deployment:** The platform sets `APSO_STORAGE_SIGNING_KEY`, `SERVICE_ID` and `APSO_ENVIRONMENT`. Deploy the service after you enable storage and after each key rotation.
+
+### Tested versions
+
+`internal/storagecheck` generates, builds and starts a service with these versions. It then reads a file from a stub of the storage API.
+
+| Component | Version |
+| --- | --- |
+| `@apso/cli` | 2.2.1 |
+| Go | 1.25.0 |
+| Gin | v1.12.0 |
+| `golang-jwt/jwt` | v5.4.0 |
+| Server contract commit | `f51a828c` |
 
 ## APSO CLI Integration
 
